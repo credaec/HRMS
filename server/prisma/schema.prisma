@@ -1,0 +1,370 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Models
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  role      String   @default("EMPLOYEE") // SUPER_ADMIN, HR_ADMIN, MANAGER, EMPLOYEE
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  employee Employee?
+}
+
+model Employee {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id])
+  
+  // Personal Details
+  firstName   String
+  lastName    String
+  middleName  String?
+  dob         DateTime?
+  gender      String?
+  bloodGroup  String?
+  address     String?
+  phone       String?
+  personalEmail String?
+  nationality String?
+  maritalStatus String?
+  marriageDate DateTime?
+  profilePicture String?
+  aadhaar     String?
+  pan         String?
+  
+  // Professional Details
+  employeeCode String @unique // Internal ID like EMP001
+  department   String? // Keeping string for backward compat, or relations below
+  designation  String?
+  
+  departmentRel Department? @relation(fields: [departmentId], references: [id])
+  departmentId  String?
+  
+  designationRel Designation? @relation(fields: [designationId], references: [id])
+  designationId  String?
+
+  joiningDate  DateTime
+  status       String @default("PROBATION") // ACTIVE, RESIGNED, ON_HOLD, TERMINATED, PROBATION
+  
+  // Hierarchy
+  managerId    String?
+  manager      Employee?  @relation("ManagerSubordinates", fields: [managerId], references: [id])
+  subordinates Employee[] @relation("ManagerSubordinates")
+  
+  // Relations
+  attendance    Attendance[]
+  leaves        LeaveRequest[]
+  balance       LeaveBalance?
+  salaryStructure SalaryStructure?
+  payrolls      PayrollRun[]
+  documents     Document[]
+  compOffRequests CompOffRequest[]
+  
+  // Profile Extensions
+  dependents    Dependent[]
+  qualifications Qualification[]
+  experience    Experience[]
+  bankDetails   BankDetails?
+  emergencyContact EmergencyContact?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model BankDetails {
+  id          String   @id @default(uuid())
+  employeeId  String   @unique
+  employee    Employee @relation(fields: [employeeId], references: [id])
+
+  bankName    String
+  accountNumber String
+  ifscCode    String
+  branchName  String?
+  accountType String? // Savings, Current
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model EmergencyContact {
+  id          String   @id @default(uuid())
+  employeeId  String   @unique
+  employee    Employee @relation(fields: [employeeId], references: [id])
+
+  name        String
+  relation    String
+  primaryPhone String
+  secondaryPhone String?
+  address     String?
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Dependent {
+  id          String   @id @default(uuid())
+  employeeId  String
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  
+  name        String
+  relation    String   // Spouse, Child, Parent
+  dob         DateTime?
+  gender      String?
+  nationality String?
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Qualification {
+  id          String   @id @default(uuid())
+  employeeId  String
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  
+  level       String   // Bachelors, Masters, Diploma, XII, X
+  degree      String   // B.Tech, MBA
+  institution String
+  university  String?
+  yearOfPassing Int
+  grade       String?  // CGPA/%
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Experience {
+  id          String   @id @default(uuid())
+  employeeId  String
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  
+  companyName String
+  designation String
+  startDate   DateTime
+  endDate     DateTime? // Null if current
+  location    String?
+  description String?
+  
+  isCurrent   Boolean @default(false)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Attendance {
+  id          String   @id @default(uuid())
+  employeeId  String
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  
+  date        DateTime // Store as YYYY-MM-DD (midday UTC)
+  
+  // Daily Summary
+  firstPunchIn  DateTime?
+  lastPunchOut  DateTime?
+  totalHours    Float?   // Calculated working hours
+  status        String   @default("ABSENT") // PRESENT, ABSENT, HALF_DAY, LATE, ON_LEAVE
+  
+  // Geo-location for first punch (can be expanded to logs)
+  latitude    Float?
+  longitude   Float?
+  deviceInfo  String?
+  
+  // Regularization
+  regularizationStatus String @default("NONE") // NONE, PENDING, APPROVED, REJECTED
+  regularizationReason String?
+  regularizationDate   DateTime? @default(now())
+  approverId           String?
+
+  logs        AttendanceLog[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([employeeId, date])
+}
+
+model AttendanceLog {
+  id           String   @id @default(uuid())
+  attendanceId String
+  attendance   Attendance @relation(fields: [attendanceId], references: [id])
+  
+  punchIn      DateTime
+  punchOut     DateTime?
+  
+  punchInLoc   String? // Store textual address/coords
+  punchOutLoc  String?
+  coords       String? // JSON string of coordinates {lat, lng}
+
+  duration     Float? // Duration of this session in hours
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model LeaveRequest {
+  id          String   @id @default(uuid())
+  employeeId  String
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  
+  leaveType   String   // EL, CL, SL, COMP_OFF, MATERNITY, PATERNITY, BEREAVEMENT, LWP
+  startDate   DateTime
+  endDate     DateTime
+  days        Float    // Calculated count (e.g., 2.5)
+  reason      String
+  
+  status      String   @default("PENDING") // PENDING, APPROVED, REJECTED, CANCELLED
+  approverId  String?  // Who approved/rejected
+  rejectionReason String?
+  attachment  String?  // URL to medical doc or other proof
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model LeaveBalance {
+  id          String   @id @default(uuid())
+  employeeId  String   @unique
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  
+  year        Int      // 2025, 2026
+  
+  // Entitlements
+  el          Float    @default(0) // Earned Leave (Accrued monthly)
+  cl          Float    @default(0) // Casual Leave (Fixed/Pro-rata)
+  sl          Float    @default(0) // Sick Leave (Fixed/Pro-rata)
+  compOff     Float    @default(0) // Comp-Off Credits (Earned via CompOffRequest)
+  
+  // Usage
+  elUsed      Float    @default(0)
+  clUsed      Float    @default(0)
+  slUsed      Float    @default(0)
+  compOffUsed Float    @default(0)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([employeeId, year])
+}
+
+model CompOffRequest {
+  id          String   @id @default(uuid())
+  employeeId  String
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  
+  workDate    DateTime // The holiday/weekend worked
+  hoursWorked Float
+  credits     Float    // 0.5 or 1.0
+  usedAmount  Float    @default(0) // How much of this specific credit has been used
+  reason      String?  // Auto-generated or manual
+  
+  status      String   @default("PENDING") // PENDING, APPROVED, REJECTED, LAPSED, USED (Fully)
+  approverId  String?
+  expiryDate  DateTime? // Set upon approval (Approved Date + 90 days)
+  
+  isLapsed    Boolean  @default(false)
+  emailSent   Boolean  @default(false) // For 5-day warning
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model SalaryStructure {
+  id          String   @id @default(uuid())
+  employeeId  String   @unique
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  
+  // Earnings (Monthly)
+  basic       Float
+  hra         Float
+  conveyance  Float
+  specialAllowance Float
+  otherAllowance   Float
+  
+  // Component Config (Optional flags)
+  pfEnabled   Boolean @default(true)
+  esicEnabled Boolean @default(true)
+  ptEnabled   Boolean @default(true)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model PayrollRun {
+  id          String   @id @default(uuid())
+  employeeId  String
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  
+  month       Int
+  year        Int
+  
+  // Calculated
+  totalEarnings Float
+  totalDeductions Float
+  netSalary     Float
+  
+  // Details (Stored as JSON for snapshot)
+  breakdown     String // JSON string
+  
+  status      String @default("PROCESSED") // DRAFT, PROCESSED, PAID
+  paymentDate DateTime?
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([employeeId, month, year])
+}
+
+model Document {
+  id          String   @id @default(uuid())
+  employeeId  String
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  
+  title       String // e.g., "Aadhaar", "Resume"
+  type        String // PDF, IMG
+  url         String // Path or Cloud URL
+  
+  createdAt   DateTime @default(now())
+}
+
+model Holiday {
+  id          String   @id @default(uuid())
+  date        DateTime @unique
+  name        String
+  description String?
+  isOptional  Boolean @default(false)
+
+  createdAt   DateTime @default(now())
+}
+
+model Department {
+  id          String     @id @default(uuid())
+  name        String     @unique
+  code        String?    @unique
+  headId      String?
+  employees   Employee[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Designation {
+  id          String     @id @default(uuid())
+  name        String     @unique
+  level       Int?       // Hierarchy level (1=Junior, 10=C-Level)
+  employees   Employee[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
